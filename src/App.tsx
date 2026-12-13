@@ -18,6 +18,7 @@ import {
 } from "./components/AppNavigation";
 import { Clock } from "./components/Clock";
 import { ExitDialog, exitApp } from "./components/ExitDialog";
+import { GuestProvisioning } from "./components/GuestProvisioning";
 import { Onboarding } from "./components/Onboarding";
 import { PlaylistShortcut } from "./components/PlaylistShortcut";
 import { PointerPad } from "./components/PointerPad";
@@ -54,6 +55,8 @@ import {
   type SurfaceStack,
 } from "./services/surfaceStack";
 import { formatEpisodePlaybackName } from "./services/xtream";
+import { guestContentVisibility, guestMode } from "./services/guestMode";
+import { provisionGuestPlaylist } from "./services/guestProvisioning";
 import { useChannels } from "./stores/channels";
 import { useLibrary } from "./stores/library";
 import { useLineup } from "./stores/lineup";
@@ -75,6 +78,7 @@ export const preloadVodScreen = async () => {
 };
 
 const rememberedMode = (): AppMode => {
+  if (guestMode) return "live";
   const settings = useSettings.getState();
   const playlist = settings.activePlaylist();
   const modes = availableContentModes(playlist?.source.kind ?? "m3u", settings);
@@ -97,11 +101,13 @@ export default function App() {
   const pending = useStartup((state) => state.pending);
   // Keep the chooser mounted until its exit transition has finished.
   const [startupVisible, setStartupVisible] = useState(pending);
+  const guestBootstrapStarted = useRef(false);
   const playlists = useSettings((state) => state.playlists);
   const { locale } = useLocale();
   const [settingsVisible, setSettingsVisible] = useState(false);
   const developmentRemoteAccessEnabled = developmentRemoteAccess();
-  const remoteAccessSupported = directRemoteAccessSupported() || developmentRemoteAccessEnabled;
+  const remoteAccessSupported =
+    !guestMode && (directRemoteAccessSupported() || developmentRemoteAccessEnabled);
   const hasRemoteDevices = useSyncExternalStore(
     subscribePairedDevices,
     hasPairedDevices,
@@ -114,8 +120,12 @@ export default function App() {
   );
   useLayoutEffect(() => {
     applyDocumentLocale(locale);
-    useStartup.getState().prepare();
   }, [locale]);
+  useEffect(() => {
+    if (guestBootstrapStarted.current) return;
+    guestBootstrapStarted.current = true;
+    void provisionGuestPlaylist().finally(() => useStartup.getState().prepare());
+  }, []);
   useEffect(() => registerRemoteKeys(), []);
   useLayoutEffect(() => {
     if (!pending) return;
@@ -171,7 +181,7 @@ function Application({
   const showMovies = useSettings((state) => state.showMovies);
   const showSeries = useSettings((state) => state.showSeries);
   const playlistShortcut = useSettings((state) => state.playlistShortcut);
-  const playlistShortcutAvailable = playlistShortcut && playlists.length > 1;
+  const playlistShortcutAvailable = !guestMode && playlistShortcut && playlists.length > 1;
   const addPlaylist = useSettings((state) => state.addPlaylist);
   const configured = playlists.length > 0;
   // Only the first playlist load covers navigation for this application session.
@@ -188,7 +198,10 @@ function Application({
   const { direction, t } = useLocale();
   const appNavigationSourceKind = activePlaylist?.source.kind ?? "m3u";
   const enabledModes = useMemo(
-    () => availableContentModes(appNavigationSourceKind, { showLive, showMovies, showSeries }),
+    () => availableContentModes(
+      appNavigationSourceKind,
+      guestContentVisibility(guestMode, { showLive, showMovies, showSeries }),
+    ),
     [appNavigationSourceKind, showLive, showMovies, showSeries],
   );
   const appNavigationItems = useMemo(
@@ -202,6 +215,7 @@ function Application({
               number: playlists.findIndex((item) => item.id === activePlaylist.id) + 1,
             }
           : undefined,
+        { showSettings: !guestMode, showPlaylistShortcut: !guestMode },
       ),
     [activePlaylist, enabledModes, playlistShortcutAvailable, playlists, t],
   );
@@ -272,6 +286,7 @@ function Application({
       loadError?: string;
       savedPlaylists?: boolean;
     }) => {
+      if (guestMode) return;
       setPlaylistShortcutOpen(false);
       vodToken.current += 1;
       setVodPhase((phase) =>
@@ -595,6 +610,7 @@ function Application({
       }
       setSearchRequest((request) => ({ id: request.id + 1, mode: appMode, open: false }));
       if (item.id === "settings") {
+        if (guestMode) return;
         openSettings();
         return;
       }
@@ -829,8 +845,10 @@ function Application({
     ],
   );
   const requestSettings = useCallback(
-    (destination?: Parameters<typeof openSettings>[0]) =>
-      requestContentTransition(() => openSettings(destination), "settings"),
+    (destination?: Parameters<typeof openSettings>[0]) => {
+      if (guestMode) return;
+      requestContentTransition(() => openSettings(destination), "settings");
+    },
     [openSettings, requestContentTransition],
   );
   const requestModeChange = useCallback(
@@ -1216,7 +1234,7 @@ function Application({
       (code, event) => {
         if (event.defaultPrevented || pageTransitionPhase === "leaving" || playlistHandoff)
           return;
-        if (surface !== "vod" && surface !== "playlists") return;
+        if (guestMode || (surface !== "vod" && surface !== "playlists")) return;
         if (code === KEY.YELLOW) {
           requestSettings();
           event.preventDefault();
@@ -1371,6 +1389,7 @@ function Application({
   const liveVisible =
     playlistRecovery || appMode === "live" || vodPhase === "starting" || vodPhase === "playing";
   const vodVisible =
+    !guestMode &&
     !playlistRecovery &&
     activePlaylist?.source.kind === "xtream" &&
     appMode !== "live" &&
@@ -1450,6 +1469,7 @@ function Application({
               searchRequest={searchRequest}
               onSearchClosed={onSearchClosed}
               navigationTransitionActive={pageTransitionPhase !== "idle"}
+              guestMode={guestMode}
               onOpenSettings={requestSettings}
               onChoosePlaylist={() =>
                 requestSettings({
@@ -1510,7 +1530,7 @@ function Application({
             />
           </div>
         )}
-        {configured && activePlaylist?.source.kind === "xtream" && (
+        {!guestMode && configured && activePlaylist?.source.kind === "xtream" && (
           <div
             className={`vod-host ${vodVisible ? "" : "hidden"}`.trim()}
             aria-hidden={!vodVisible || playlistShortcutOpen}
@@ -1619,7 +1639,7 @@ function Application({
         </div>
       )}
 
-      {configured && (
+      {!guestMode && configured && (
         <div
           className={`settings-host ${showSettings ? "" : "hidden"}`.trim()}
           aria-hidden={!showSettings}
@@ -1649,6 +1669,9 @@ function Application({
         <ExitDialog onConfirm={() => playback.stop()} onCancel={() => setShowExit(false)} />
       )}
       {!configured && (
+        guestMode ? (
+          <GuestProvisioning />
+        ) : (
         <Onboarding
           onAdd={async (name, source, onState, signal) => {
             const validation = await validatePlaylist(name, source, signal);
@@ -1717,6 +1740,7 @@ function Application({
           onRetryRemoteAccess={remoteAccess.retry}
           showRemoteSetup={remoteAccessSupported}
         />
+        )
       )}
 
       {chrome.digits && <div className="digits">{chrome.digits}</div>}

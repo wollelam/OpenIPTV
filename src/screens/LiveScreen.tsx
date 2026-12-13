@@ -4,12 +4,13 @@ import type { Chrome } from "../hooks/useChrome";
 import type { PlaybackController } from "../hooks/usePlaybackController";
 import { useChannels } from "../stores/channels";
 import { applyLineupMutation, useLineup } from "../stores/lineup";
-import { usePersonal } from "../stores/personal";
+import { usePersonal, type FavouriteSnapshot } from "../stores/personal";
 import { useLibrary, type ChannelGuide, type GuideProgramme } from "../stores/library";
 import { useSettings } from "../stores/settings";
 import { hasNativePlayer } from "../services/android";
 import { isEditingTextInput } from "../services/inputEditing";
 import { isTV } from "../services/tvPlatform";
+import { guestChannelDelta } from "../services/guestMode";
 import { type SeekHold, seekStepFromKey } from "../services/playbackRange";
 import { warmChain } from "../services/logos";
 import { cssMs } from "../services/metrics";
@@ -100,6 +101,7 @@ const FIELD = -1;
 
 /** No favourites, shared, for the same reason and with the same effect on the memo below it. */
 const NO_FAVOURITES: ReadonlySet<string> = new Set<string>();
+const EMPTY_SAVED_FAVOURITES: FavouriteSnapshot[] = [];
 
 /**
  * Fresh category presses apply immediately. Held repeats refresh the expensive channel
@@ -158,6 +160,7 @@ export interface LiveScreenProps {
   searchRequest: { id: number; mode: AppMode; open: boolean };
   onSearchClosed?: (mode: AppMode, requestId: number) => void;
   navigationTransitionActive?: boolean;
+  guestMode?: boolean;
   onOpenSettings: () => void;
   onChoosePlaylist: () => void;
   recoveryContext?: string;
@@ -215,6 +218,7 @@ export function LiveScreen({
   searchRequest,
   onSearchClosed,
   navigationTransitionActive = false,
+  guestMode = false,
   onOpenSettings,
   onChoosePlaylist,
   recoveryContext,
@@ -240,7 +244,9 @@ export function LiveScreen({
   const browsableChannels = useLineup((state) => state.browsableChannels);
   const searchableChannels = useLineup((state) => state.searchableChannels);
   const loadFailed = !!error && errorKey !== "playlist.refreshFailed" && !loading;
-  const favourites = usePersonal((state) => state.favourites);
+  const favourites = usePersonal((state) =>
+    guestMode ? EMPTY_SAVED_FAVOURITES : state.favourites,
+  );
   const lastPlayed = usePersonal((state) => state.lastPlayed);
   const toggleFavourite = usePersonal((state) => state.toggleFavourite);
   const rememberLast = usePersonal((state) => state.rememberLast);
@@ -1121,6 +1127,7 @@ export function LiveScreen({
    */
   const favouriteCurrent = useCallback(
     (channel: Channel | undefined) => {
+      if (guestMode) return;
       if (!channel) return;
       const had = playlistFavourites.some((favourite) => favourite.itemKey === channel.id);
       const favouriteList = isFavouritesList(lists[0]) ? lists[0] : undefined;
@@ -1158,6 +1165,7 @@ export function LiveScreen({
       chrome.say(had ? t("app.removedFavourite") : t("app.addedFavourite"));
     },
     [
+      guestMode,
       playlistFavourites,
       activePlaylist,
       lists,
@@ -1301,6 +1309,7 @@ export function LiveScreen({
   ]);
 
   const redEnabled =
+    !guestMode &&
     configured &&
     inputEnabled &&
     (surface === "picture" || surface === "panel" || surface === "guide");
@@ -1929,7 +1938,7 @@ export function LiveScreen({
       // Consistency of Controls: a coloured key does the same thing wherever the viewer is.
       if (code === KEY.YELLOW) {
         event.preventDefault();
-        openSettings();
+        if (!guestMode) openSettings();
         return true;
       }
       if (
@@ -1949,6 +1958,7 @@ export function LiveScreen({
       if (code === KEY.GREEN) {
         event.preventDefault();
         if (event.repeat) return true;
+        if (guestMode) return true;
         if (searching && pane === "rail") return true;
         if (view === "panel" && guideChannel) favouriteCurrent(guideChannel);
         else {
@@ -1964,13 +1974,14 @@ export function LiveScreen({
       }
       // Up goes forwards, towards the higher channel number, which is what channel up has
       // meant on every television anyone has owned. It was the other way round.
-      if (code === KEY.CH_UP || code === KEY.CH_DOWN) {
+      const channelDelta = guestChannelDelta(code);
+      if (channelDelta !== null) {
         event.preventDefault();
         if (
           current?.mode !== "finite" &&
           (surface === "picture" || surface === "panel" || surface === "playback-deck")
         )
-          playback.step(code === KEY.CH_UP ? 1 : -1, visible, event.repeat);
+          playback.step(channelDelta, visible, event.repeat);
         return true;
       }
 
@@ -1983,14 +1994,15 @@ export function LiveScreen({
         }
         if (code === KEY.UP || code === KEY.DOWN || code === inlineEnd) {
           event.preventDefault();
-          setRecoveryAction(code === KEY.UP ? "retry" : "settings");
+          setRecoveryAction(guestMode || code === KEY.UP ? "retry" : "settings");
           return true;
         }
         if (code === KEY.ENTER) {
           event.preventDefault();
           if (retryingPlaylistRef.current) return true;
           if (recoveryAction === "retry") void retryPlaylist();
-          else onChoosePlaylist();
+          else if (!guestMode) onChoosePlaylist();
+          else void retryPlaylist();
           return true;
         }
         if (code === KEY.BACK || code === KEY.ESC) {
@@ -2058,6 +2070,7 @@ export function LiveScreen({
       searching,
       view,
       visible,
+      guestMode,
     ],
   );
 
@@ -2528,6 +2541,7 @@ export function LiveScreen({
       else onPictureKey(KEY.ENTER, { preventDefault() {} } as KeyboardEvent);
     },
     onLongPress: () => {
+      if (guestMode) return;
       const state = useSettings.getState();
       state.set("showPlaybackStats", !state.showPlaybackStats);
     },
@@ -2883,20 +2897,22 @@ export function LiveScreen({
                     <Icon name="refresh" />
                     <span>{t("vod.retry")}</span>
                   </button>
-                  <button
-                    type="button"
-                    className="btn tonal"
-                    data-selected={
-                      inputEnabled && recoveryAction === "settings" ? true : undefined
-                    }
-                    disabled={retryingPlaylist}
-                    onFocus={() => setRecoveryAction("settings")}
-                    onPointerEnter={() => pointerOnly(() => setRecoveryAction("settings"))}
-                    onClick={onChoosePlaylist}
-                  >
-                    <Icon name="playlists" />
-                    <span>{t("playlist.managePlaylists")}</span>
-                  </button>
+                  {!guestMode && (
+                    <button
+                      type="button"
+                      className="btn tonal"
+                      data-selected={
+                        inputEnabled && recoveryAction === "settings" ? true : undefined
+                      }
+                      disabled={retryingPlaylist}
+                      onFocus={() => setRecoveryAction("settings")}
+                      onPointerEnter={() => pointerOnly(() => setRecoveryAction("settings"))}
+                      onClick={onChoosePlaylist}
+                    >
+                      <Icon name="playlists" />
+                      <span>{t("playlist.managePlaylists")}</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -3306,7 +3322,7 @@ export function LiveScreen({
                         label: current ? t("common.back") : t("common.closeApp"),
                       },
                     ]),
-                ...(pane === "list" && panelIndex >= 0 && panelChannels[panelIndex]
+                ...(!guestMode && pane === "list" && panelIndex >= 0 && panelChannels[panelIndex]
                   ? [{ keys: ["Green"], label: t("guide.favourite") }]
                   : []),
                 { keys: ["Blue"], label: t("common.search") },

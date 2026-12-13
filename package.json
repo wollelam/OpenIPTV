@@ -15,6 +15,7 @@
     "preview": "vite preview",
     "icon": "node scripts/icon.mjs",
     "package": "./scripts/package.sh",
+    "package:guest": "./scripts/package-guest.sh",
     "ports:package": "node scripts/tv-ports.mjs all --ipk",
     "ports:smoke": "node scripts/tv/ports-smoke.mjs",
     "package:webos": "npm run build && node scripts/tv-ports.mjs webos --ipk",

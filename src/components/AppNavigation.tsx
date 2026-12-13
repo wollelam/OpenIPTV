@@ -32,9 +32,12 @@ export function appNavigationItems(
       | "common.settings",
   ) => string,
   playlist?: { name: string; number: number },
+  options: { showSettings?: boolean; showPlaylistShortcut?: boolean } = {},
 ): AppNavigationItem[] {
+  const showSettings = options.showSettings ?? true;
+  const showPlaylistShortcut = options.showPlaylistShortcut ?? true;
   return [
-    ...(playlist
+    ...(playlist && showPlaylistShortcut
       ? [
           {
             id: "playlists" as const,
@@ -49,7 +52,9 @@ export function appNavigationItems(
       label: t(item.label),
       icon: item.icon,
     })),
-    { id: "settings", label: t("common.settings"), icon: "settings" },
+    ...(showSettings
+      ? [{ id: "settings" as const, label: t("common.settings"), icon: "settings" as const }]
+      : []),
   ];
 }
 
@@ -81,6 +86,7 @@ export function AppNavigation({
 }: AppNavigationProps) {
   const navigation = useRef<HTMLElement>(null);
   const playlist = items.find((item) => item.id === "playlists");
+  const settings = items.find((item) => item.id === "settings");
 
   useLayoutEffect(() => {
     const element = navigation.current;
@@ -162,14 +168,16 @@ export function AppNavigation({
         />
       </div>
       <div className="app-navigation-spacer app-navigation-footer-spacer" aria-hidden="true" />
-      <Action
-        item={items[items.length - 1]}
-        activeMode={activeMode}
-        activeAction={activeAction}
-        focusedAction={focusedAction}
-        onActivate={onActivate}
-        onHover={onHover}
-      />
+      {settings && (
+        <Action
+          item={settings}
+          activeMode={activeMode}
+          activeAction={activeAction}
+          focusedAction={focusedAction}
+          onActivate={onActivate}
+          onHover={onHover}
+        />
+      )}
     </nav>
   );
 }
