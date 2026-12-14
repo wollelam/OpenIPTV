@@ -19,7 +19,8 @@ test("packaged guest widget identity is separate from the stock manifest", () =>
   const stock = readFileSync(resolve("public/config.xml"), "utf8");
   expect(manifest).toContain('id="5mzc7dQsGQ.OpenIPTVGuest" package="5mzc7dQsGQ"');
   expect(manifest).toContain('id="http://openiptv.local/OpenIPTVGuest"');
-  expect(manifest).toContain("<name>OpenIPTV Guest</name>");
+  expect(manifest).toContain('version="2.1.3"');
+  expect(manifest).toContain("<name>TV</name>");
   expect(manifest).not.toContain('id="5mzc7dQsGK.OpenIPTV" package="5mzc7dQsGK"');
   expect(manifest).not.toContain('id="http://openiptv.local/OpenIPTV"');
   expect(manifest).not.toContain("<name>OpenIPTV</name>");

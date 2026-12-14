@@ -1611,6 +1611,8 @@ function Application({
             visible={appNavigationVisible}
             activeMode={appMode}
             items={appNavigationItems}
+            brandLabel={guestMode ? "TV" : undefined}
+            brandIconSrc={guestMode ? "./icon.png" : undefined}
             focused={appNavigationVisible && appNavigationFocused}
             expanded={navigationPresentedExpanded}
             activeAction={activeNavigationAction}

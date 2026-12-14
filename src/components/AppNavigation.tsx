@@ -61,6 +61,8 @@ export function appNavigationItems(
 export interface AppNavigationProps {
   activeMode: AppMode;
   items: AppNavigationItem[];
+  brandLabel?: string;
+  brandIconSrc?: string;
   focused: boolean;
   /** Visual width only: the rail can stay focused for keys while it is collapsed. */
   expanded?: boolean;
@@ -75,6 +77,8 @@ export interface AppNavigationProps {
 export function AppNavigation({
   activeMode,
   items,
+  brandLabel = "OpenIPTV",
+  brandIconSrc = "./icon.svg",
   focused,
   expanded = focused,
   visible = true,
@@ -139,9 +143,9 @@ export function AppNavigation({
     >
       <div className="app-navigation-brand" data-app-mark>
         <span className="app-navigation-icon">
-          <img src="./icon.svg" alt="" aria-hidden="true" />
+          <img src={brandIconSrc} alt="" aria-hidden="true" />
         </span>
-        <strong className="app-navigation-brand-label">OpenIPTV</strong>
+        <strong className="app-navigation-brand-label">{brandLabel}</strong>
       </div>
       <div className="app-navigation-mark-gap" aria-hidden="true" />
       <div className="app-navigation-actions">

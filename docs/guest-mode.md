@@ -10,7 +10,11 @@ The guest widget uses package `5mzc7dQsGQ` and application ID
 `5mzc7dQsGK.OpenIPTV`. It is not an update of the installed
 owner app and therefore does not inherit its local storage.
 
-## Guest scope (source intent; hardware verification pending)
+The guest launcher and the expanded left-menu brand are named `TV`. The menu
+uses the packaged `icon.png`, so the owner can supply the same streamer TV icon
+to both surfaces without adding a private asset to Git.
+
+## Guest scope
 
 - The source preserves Live TV, channel list/search, programme-guide paths,
   channel rocker handling, playback, audio-track selection and subtitles.
@@ -33,8 +37,15 @@ credentials, query or fragment:
 
 ```sh
 GUEST_PROFILE_URL='https://owner.example.invalid/guest-profile.json' \
+GUEST_ICON_PATH='/private/path/tv-icon.png' \
   npm run package:guest
 ```
+
+`GUEST_ICON_PATH` is optional and must point to an external PNG file. The owner
+supplied icon should be a 512×512 RGBA PNG; the package script checks that
+format and copies it only into the generated widget. It is never committed.
+The guest manifest version defaults to `2.1.3` through `GUEST_VERSION`, while
+the source and stock widget remain `2.1.2`.
 
 The endpoint returns one JSON profile, for example:
 
@@ -61,10 +72,11 @@ certificate profile and are deliberately not automated here.
 
 ## Verification record
 
-On 2026-12-13, a private scratch copy completed `npm run build` and
+On 2026-12-14, the owner confirmed the guest app works on the target Samsung
+TV and approved the updated branding. A private scratch copy completed `npm run build` and
 `npm run package:guest`; the latter created and manifest-checked an unsigned
 `OpenIPTV-Guest.wgt` with Python's standard `zipfile` module. The focused guest,
-navigation, key-law and playback tests passed (436 tests), changed-file lint
+navigation, key-law and playback tests passed (437 tests), changed-file lint
 completed with the repository's existing warnings, and `npm run tv:gap` passed
 (3,909 child boxes across 33 screens). `npm run tv:engines` passed on the
 pinned Chromium 69 and 120 engines after extracting their missing Linux
@@ -77,4 +89,4 @@ original app, and manually verify cold start, reboot persistence, channel-up /
 channel-down, guide, audio/subtitle selection, playback recovery and the
 absence of the settings/phone/favorites/VOD paths. These checks are not implied
 by source tests. Roll back by removing only
-`OpenIPTV Guest`; the original OpenIPTV app remains available.
+`TV`; the original OpenIPTV app remains available.

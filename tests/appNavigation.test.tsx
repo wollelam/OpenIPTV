@@ -574,6 +574,24 @@ test("the expanded brand pairs the application icon with a bold OpenIPTV label",
   expect(brand?.querySelector("strong.app-navigation-brand-label")).toBeTruthy();
 });
 
+test("guest branding can use the packaged TV icon and launcher name", () => {
+  render(
+    <AppNavigation
+      activeMode="live"
+      items={navigationItemsFor("m3u")}
+      focused
+      brandLabel="TV"
+      brandIconSrc="./icon.png"
+      onActivate={vi.fn()}
+      onFocusChange={vi.fn()}
+    />,
+  );
+
+  const brand = document.querySelector(".app-navigation-brand");
+  expect(brand?.querySelector("img")?.getAttribute("src")).toBe("./icon.png");
+  expect(brand?.querySelector(".app-navigation-brand-label")?.textContent).toBe("TV");
+});
+
 test("collapsed actions use centred square geometry without moving their icons when expanded", () => {
   renderNavigation("xtream");
   expect(document.querySelectorAll(".app-navigation-action .app-navigation-icon")).toHaveLength(
