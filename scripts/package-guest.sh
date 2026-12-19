@@ -55,6 +55,13 @@ let xml = fs.readFileSync(path, "utf8");
 xml = xml.replace('id="http://openiptv.local/OpenIPTV"', 'id="http://openiptv.local/OpenIPTVGuest"');
 xml = xml.replace('id="5mzc7dQsGK.OpenIPTV" package="5mzc7dQsGK"', 'id="5mzc7dQsGQ.OpenIPTVGuest" package="5mzc7dQsGQ"');
 xml = xml.replace("<name>OpenIPTV</name>", "<name>TV</name>");
+xml = xml.replace('<content src="index.html" />', `<content src="index.html" />
+     <tizen:app-control>
+       <tizen:src name="index.html" reload="disable" />
+       <tizen:operation name="http://tizen.org/appcontrol/operation/view" />
+     </tizen:app-control>`);
+xml = xml.replace('<tizen:privilege name="http://tizen.org/privilege/internet" />',
+  '<tizen:privilege name="http://tizen.org/privilege/internet" />\n     <tizen:privilege name="http://tizen.org/privilege/application.launch" />');
 fs.writeFileSync(path, xml);
 NODE
 
@@ -81,6 +88,8 @@ with zipfile.ZipFile(output) as archive:
         raise SystemExit("guest widget manifest has the wrong guest version")
     if "<name>TV</name>" not in manifest:
         raise SystemExit("guest widget manifest has the wrong display name")
+    if '<tizen:src name="index.html" reload="disable" />' not in manifest:
+        raise SystemExit("guest widget does not register channel requests")
     if '5mzc7dQsGK.OpenIPTV' in manifest:
         raise SystemExit("guest widget still contains the stock application identity")
 PY

@@ -55,6 +55,7 @@ import {
   type SurfaceStack,
 } from "./services/surfaceStack";
 import { formatEpisodePlaybackName } from "./services/xtream";
+import { requestedGuestStream, returnToGuestHouse } from "./services/guestChannelLaunch";
 import { guestContentVisibility, guestMode } from "./services/guestMode";
 import { provisionGuestPlaylist } from "./services/guestProvisioning";
 import { useChannels } from "./stores/channels";
@@ -274,7 +275,6 @@ function Application({
     setAppNavigationFocused(configured && !pointerInputActive());
   }, [configured, playlistShortcutAvailable, playlistShortcutOpen]);
   const [showExit, setShowExit] = useState(false);
-  const requestExit = useCallback(() => setShowExit(true), []);
   const chrome = useChrome(
     `playback:${activePlaylist?.id ?? "setup"}:${activePlaylist?.sourceVersion ?? 0}`,
   );
@@ -412,8 +412,86 @@ function Application({
     onStopped: playbackStopped,
     rememberLast: rememberLive,
   });
+  const [guestStream, setGuestStream] = useState<{ id: string } | null>(() => {
+    const id = guestMode ? requestedGuestStream() : null;
+    return id ? { id } : null;
+  });
+  const openedFromHouse = useRef(guestStream !== null);
+  const returningToHouse = useRef(false);
+  const requestExit = useCallback(() => {
+    if (returningToHouse.current) return;
+    if (!openedFromHouse.current) {
+      setShowExit(true);
+      return;
+    }
+    returningToHouse.current = true;
+    returnToGuestHouse(
+      () => {
+        returningToHouse.current = false;
+        openedFromHouse.current = false;
+        playback.stop();
+        exitApp();
+      },
+      () => {
+        returningToHouse.current = false;
+        setShowExit(true);
+      },
+    );
+  }, [playback.stop]);
+
+  useEffect(() => {
+    if (!guestMode) return;
+    const receive = () => {
+      const id = requestedGuestStream();
+      if (id) setGuestStream({ id });
+    };
+    window.addEventListener("appcontrol", receive);
+    return () => window.removeEventListener("appcontrol", receive);
+  }, []);
+  useEffect(() => {
+    if (
+      !guestStream || loading || !activePlaylist ||
+      lineupPlaylistId !== activePlaylist.id || !channels.length
+    ) return;
+    setGuestStream(null);
+    const channel = channels.find((item) => item.xtream?.streamId === guestStream.id);
+    if (!channel) return;
+    openedFromHouse.current = true;
+    setLiveSurface("picture");
+    setDeckOpen(false);
+    setPlaybackDrawer(null);
+    setGuideChannelId("");
+    setPendingLivePlaylistId(null);
+    playback.start(channel);
+  }, [activePlaylist, channels, guestStream, lineupPlaylistId, loading, playback.start]);
+
   const playbackOwner = useRef(activePlaylist?.id ?? "");
   const resumeInitialLive = useRef(true);
+  useEffect(() => {
+    if (!guestMode || !onTizen()) return;
+    let wasVisible = !document.hidden;
+    const onVisibility = () => {
+      if (!document.hidden) {
+        wasVisible = true;
+        return;
+      }
+      if (!wasVisible) return;
+      wasVisible = false;
+      resumeInitialLive.current = false;
+      setGuestStream(null);
+      setPendingLivePlaylistId(null);
+      playback.stop();
+      // If the runtime keeps the page alive, leave a usable channel browser.
+      setLiveSurface("panel");
+      setDeckOpen(false);
+      setPlaybackDrawer(null);
+      setGuideChannelId("");
+      exitApp();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [playback.stop]);
+
   const shortcutPause = useRef<{
     playlistId: string;
     itemKey: string;
@@ -701,6 +779,7 @@ function Application({
 
   useEffect(() => {
     if (
+      guestStream ||
       !pendingLivePlaylistId ||
       pendingLivePlaylistId !== activePlaylist?.id ||
       lineupPlaylistId !== pendingLivePlaylistId ||
@@ -725,6 +804,7 @@ function Application({
     appMode,
     channels,
     lineupPlaylistId,
+    guestStream,
     liveSurface,
     loading,
     pendingLivePlaylistId,
@@ -1512,6 +1592,7 @@ function Application({
               }
               playbackPending={vodPhase === "resolving" || vodPhase === "starting"}
               resumeLiveOnMount={
+                !guestStream &&
                 resumeInitialLive.current &&
                 playbackOwner.current === activePlaylist?.id &&
                 appMode === "live" &&
