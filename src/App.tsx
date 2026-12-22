@@ -448,22 +448,24 @@ function Application({
     window.addEventListener("appcontrol", receive);
     return () => window.removeEventListener("appcontrol", receive);
   }, []);
+  const guestLaunchReady =
+    !!guestStream && !loading && !!activePlaylist &&
+    lineupPlaylistId === activePlaylist.id && channels.length > 0;
+  const guestChannel = guestLaunchReady
+    ? channels.find((item) => item.xtream?.streamId === guestStream.id)
+    : undefined;
   useEffect(() => {
-    if (
-      !guestStream || loading || !activePlaylist ||
-      lineupPlaylistId !== activePlaylist.id || !channels.length
-    ) return;
+    if (!guestStream || !guestLaunchReady) return;
     setGuestStream(null);
-    const channel = channels.find((item) => item.xtream?.streamId === guestStream.id);
-    if (!channel) return;
+    if (!guestChannel) return;
     openedFromHouse.current = true;
     setLiveSurface("picture");
     setDeckOpen(false);
     setPlaybackDrawer(null);
     setGuideChannelId("");
     setPendingLivePlaylistId(null);
-    playback.start(channel);
-  }, [activePlaylist, channels, guestStream, lineupPlaylistId, loading, playback.start]);
+    playback.start(guestChannel);
+  }, [guestLaunchReady, guestChannel, guestStream, playback.start]);
 
   const playbackOwner = useRef(activePlaylist?.id ?? "");
   const resumeInitialLive = useRef(true);
@@ -1534,6 +1536,7 @@ function Application({
               onLiveSurfaceChange={setLiveSurface}
               panelHost={livePanelHost}
               entryRequestId={liveEntryId}
+              guestLaunchChannel={guestChannel}
               guideChannelId={guideChannelId}
               onGuideChannelChange={setGuideChannelId}
               deckOpen={deckOpen}

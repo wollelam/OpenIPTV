@@ -145,6 +145,7 @@ export interface LiveScreenProps {
   onLiveSurfaceChange: (surface: LiveSurface) => void;
   panelHost: HTMLDivElement | null;
   entryRequestId: number;
+  guestLaunchChannel?: Channel;
   guideChannelId: string;
   onGuideChannelChange: (channelId: string) => void;
   deckOpen: boolean;
@@ -203,6 +204,7 @@ export function LiveScreen({
   onLiveSurfaceChange,
   panelHost,
   entryRequestId,
+  guestLaunchChannel,
   guideChannelId,
   onGuideChannelChange: setGuideChannelId,
   deckOpen,
@@ -975,6 +977,24 @@ export function LiveScreen({
     if (category > last) showCategory(last, 0, true);
   }, [lists.length, category, showCategory]);
 
+  const positionChannel = useCallback(
+    (channel: Channel) => {
+      const cat = locate(channel);
+      if (cat < 0) return;
+      setCursor(cat + 1);
+      cursorRef.current = cat + 1;
+      showCategory(cat, lists[cat].channels.findIndex((item) => item.id === channel.id), true);
+    },
+    [lists, locate, showCategory],
+  );
+
+  // House launches directly into the picture. Align the channel keys without opening the panel.
+  useEffect(() => {
+    if (!guestLaunchChannel) return;
+    positionChannel(guestLaunchChannel);
+    setPane("list");
+  }, [guestLaunchChannel, positionChannel]);
+
   /**
    * Open the panel on whatever is playing.
    *
@@ -991,21 +1011,10 @@ export function LiveScreen({
       target?.mode === "live"
         ? channels.find((channel) => channel.id === target.id)
         : undefined;
-    if (playing) {
-      const cat = locate(playing);
-      if (cat >= 0) {
-        setCursor(cat + 1);
-        cursorRef.current = cat + 1;
-        showCategory(
-          cat,
-          lists[cat].channels.findIndex((channel) => channel.id === playing.id),
-          true,
-        );
-      }
-    }
+    if (playing) positionChannel(playing);
     setPane("list");
     openPanel();
-  }, [channels, endSearch, locate, lists, openPanel, showCategory]);
+  }, [channels, endSearch, openPanel, positionChannel]);
 
   const panelWasVisible = useRef(false);
   useLayoutEffect(() => {
