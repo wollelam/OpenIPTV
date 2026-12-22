@@ -412,7 +412,7 @@ function Application({
     onStopped: playbackStopped,
     rememberLast: rememberLive,
   });
-  const [guestStream, setGuestStream] = useState<{ id: string } | null>(() => {
+  const [guestStream, setGuestStream] = useState<{ id: string; failed?: boolean } | null>(() => {
     const id = guestMode ? requestedGuestStream() : null;
     return id ? { id } : null;
   });
@@ -420,6 +420,7 @@ function Application({
   const returningToHouse = useRef(false);
   const requestExit = useCallback(() => {
     if (returningToHouse.current) return;
+    setGuestStream(null);
     if (!openedFromHouse.current) {
       setShowExit(true);
       return;
@@ -448,29 +449,80 @@ function Application({
     window.addEventListener("appcontrol", receive);
     return () => window.removeEventListener("appcontrol", receive);
   }, []);
+  // One request per House selection, including repeated selections of the same station.
+  const guestRefresh = useRef<{
+    request: typeof guestStream;
+    playlistId: string;
+    done: Promise<unknown>;
+  } | null>(null);
   const guestLaunchReady =
-    !!guestStream && !loading && !!activePlaylist &&
-    lineupPlaylistId === activePlaylist.id && channels.length > 0;
+    !!guestStream && !guestStream.failed && !loading && !!activePlaylist &&
+    lineupPlaylistId === activePlaylist.id;
   const guestChannel = guestLaunchReady
     ? channels.find((item) => item.xtream?.streamId === guestStream.id)
     : undefined;
+
   useEffect(() => {
-    if (!guestStream || !guestLaunchReady) return;
-    setGuestStream(null);
-    if (!guestChannel) return;
+    if (!guestStream) {
+      guestRefresh.current = null;
+      return;
+    }
     openedFromHouse.current = true;
+    if (guestStream.failed) {
+      message("error.playbackUnavailable");
+      const timer = window.setTimeout(requestExit, 1800);
+      return () => window.clearTimeout(timer);
+    }
+    if (!guestLaunchReady || !activePlaylist) return;
+    if (!guestChannel) {
+      // refreshPlaylist shares in-flight work and publishes the lineup before resolving.
+      // Never clear the cached playlist, or wait for the programme guide.
+      if (guestRefresh.current?.request !== guestStream) {
+        guestRefresh.current = {
+          request: guestStream,
+          playlistId: activePlaylist.id,
+          done: useChannels.getState().refreshPlaylist(activePlaylist),
+        };
+      }
+      const pending = guestRefresh.current;
+      let cancelled = false;
+      const fail = () => {
+        if (!cancelled) {
+          setGuestStream((current) =>
+            current === guestStream ? { id: guestStream.id, failed: true } : current,
+          );
+        }
+      };
+      const cancelTune = () => setGuestStream((current) => current === guestStream ? null : current);
+      window.addEventListener("keydown", cancelTune, true);
+      const timer = window.setTimeout(fail, 8000);
+      void pending.done.then(() => {
+        if (cancelled) return;
+        const lineup = useLineup.getState();
+        if (
+          lineup.playlistId !== pending.playlistId ||
+          !lineup.channels.some((item) => item.xtream?.streamId === guestStream.id)
+        ) fail();
+      }, fail);
+      return () => {
+        cancelled = true;
+        window.removeEventListener("keydown", cancelTune, true);
+        window.clearTimeout(timer);
+      };
+    }
+    setGuestStream(null);
     setLiveSurface("picture");
     setDeckOpen(false);
     setPlaybackDrawer(null);
     setGuideChannelId("");
     setPendingLivePlaylistId(null);
     playback.start(guestChannel);
-  }, [guestLaunchReady, guestChannel, guestStream, playback.start]);
+  }, [activePlaylist, guestLaunchReady, guestChannel, guestStream, message, playback.start, requestExit]);
 
   const playbackOwner = useRef(activePlaylist?.id ?? "");
   const resumeInitialLive = useRef(true);
   useEffect(() => {
-    if (!guestMode || !onTizen()) return;
+    if (!guestMode) return;
     let wasVisible = !document.hidden;
     const onVisibility = () => {
       if (!document.hidden) {
@@ -479,8 +531,9 @@ function Application({
       }
       if (!wasVisible) return;
       wasVisible = false;
-      resumeInitialLive.current = false;
       setGuestStream(null);
+      if (!onTizen()) return;
+      resumeInitialLive.current = false;
       setPendingLivePlaylistId(null);
       playback.stop();
       // If the runtime keeps the page alive, leave a usable channel browser.

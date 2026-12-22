@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { guestMode } from "../services/guestMode";
 import { networkUrl, onAndroid } from "../services/android";
 import { useStartup } from "./startup";
 import type { Channel } from "../types";
@@ -430,7 +431,7 @@ export const useChannels = create<State>((set, get) => {
       if (!savedCurrent(playlist)) return staleRefresh();
       if (
         !live.length &&
-        !categories.some((category) => category.kind === "movie" || category.kind === "series")
+        (guestMode || !categories.some((category) => category.kind === "movie" || category.kind === "series"))
       ) {
         throw new Error("no playable content in that Xtream account");
       }
